@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CopayBot — Estimador de Copago Médico</title>
+  <style>
+    /* ── Reset & tokens ───────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #f0f4f8;
+      --surface:   #ffffff;
+      --primary:   #1d6fe8;
+      --primary-d: #1558c0;
+      --bot-bg:    #e8f0fe;
+      --user-bg:   #1d6fe8;
+      --text:      #1e2a3a;
+      --muted:     #6b7a93;
+      --border:    #d6dce8;
+      --radius:    14px;
+      --shadow:    0 4px 24px rgba(0,0,0,.08);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    /* ── Header ──────────────────────────────────────────────── */
+    header {
+      width: 100%;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.05);
+      flex-shrink: 0;
+    }
+    .logo {
+      width: 40px; height: 40px;
+      background: var(--primary);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+    }
+    .header-text h1 { font-size: 1.1rem; font-weight: 700; }
+    .header-text p  { font-size: .78rem; color: var(--muted); }
+    .status-dot {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 6px;
+      font-size: .78rem; color: var(--muted);
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: #22c55e;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+    /* ── Main layout ─────────────────────────────────────────── */
+    .chat-wrapper {
+      width: 100%;
+      max-width: 780px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 0 12px;
+      overflow: hidden;
+    }
+
+    /* ── Chips de sugerencias ────────────────────────────────── */
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 14px 0 4px;
+      flex-shrink: 0;
+    }
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 6px 14px;
+      font-size: .78rem;
+      cursor: pointer;
+      transition: .15s;
+      color: var(--primary);
+      font-weight: 500;
+    }
+    .chip:hover { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    /* ── Messages area ───────────────────────────────────────── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .msg {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      max-width: 85%;
+      animation: fadeUp .25s ease;
+    }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
+
+    .msg.bot  { align-self: flex-start; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+
+    .avatar {
+      width: 32px; height: 32px; border-radius: 50%;
+      background: var(--primary);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; flex-shrink: 0;
+    }
+    .msg.user .avatar { background: #64748b; }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      font-size: .9rem;
+      line-height: 1.55;
+      box-shadow: 0 1px 4px rgba(0,0,0,.07);
+    }
+    .msg.bot  .bubble { background: var(--bot-bg); border-bottom-left-radius: 4px; }
+    .msg.user .bubble { background: var(--user-bg); color: #fff; border-bottom-right-radius: 4px; }
+
+    /* Markdown-like table inside bubble */
+    .bubble table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: .82rem; }
+    .bubble th, .bubble td { border: 1px solid var(--border); padding: 5px 8px; text-align: left; }
+    .bubble th { background: #dbeafe; }
+    .bubble strong { font-weight: 600; }
+    .bubble em { font-style: italic; }
+    .bubble code { background: #e2e8f0; border-radius: 4px; padding: 1px 4px; font-size: .82rem; }
+    .bubble ul { padding-left: 18px; margin-top: 4px; }
+    .bubble li { margin-bottom: 3px; }
+
+    /* Typing indicator */
+    .typing .bubble {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 12px 16px;
+    }
+    .typing .dot-t {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--primary);
+      animation: bounce .9s infinite;
+    }
+    .typing .dot-t:nth-child(2) { animation-delay: .15s; }
+    .typing .dot-t:nth-child(3) { animation-delay: .30s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-7px)} }
+
+    /* ── Input bar ───────────────────────────────────────────── */
+    .input-bar {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 12px 0 16px;
+      flex-shrink: 0;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      font-size: .92rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color .2s;
+      min-height: 44px;
+      max-height: 140px;
+      overflow-y: auto;
+      line-height: 1.4;
+    }
+    textarea:focus { border-color: var(--primary); }
+    #sendBtn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius);
+      width: 44px; height: 44px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: background .15s;
+      flex-shrink: 0;
+    }
+    #sendBtn:hover   { background: var(--primary-d); }
+    #sendBtn:disabled { background: var(--border); cursor: not-allowed; }
+
+    .disclaimer {
+      text-align: center;
+      font-size: .7rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────── */
+    #messages::-webkit-scrollbar { width: 5px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🏥</div>
+  <div class="header-text">
+    <h1>CopayBot</h1>
+    <p>Estimador agéntico de copago y cobertura</p>
+  </div>
+  <div class="status-dot"><div class="dot"></div>En línea</div>
+</header>
+
+<!-- CHAT -->
+<div class="chat-wrapper">
+
+  <!-- Chips -->
+  <div class="suggestions" id="chips">
+    <button class="chip" onclick="sendChip(this)">Tengo Plan Oro y me duele el estómago 🤢</button>
+    <button class="chip" onclick="sendChip(this)">Plan Plata, dolor de pecho y palpitaciones ❤️</button>
+    <button class="chip" onclick="sendChip(this)">¿Qué cubre el Plan Bronce?</button>
+    <button class="chip" onclick="sendChip(this)">Tengo migraña fuerte, Plan Plata 🧠</button>
+  </div>
+
+  <!-- Messages -->
+  <div id="messages">
+    <!-- Mensaje de bienvenida -->
+    <div class="msg bot">
+      <div class="avatar">🤖</div>
+      <div class="bubble">
+        ¡Hola! Soy <strong>CopayBot</strong>. 👋<br>
+        Cuéntame tus síntomas y dime tu plan de seguro (<em>Plan_Oro</em>, <em>Plan_Plata</em> o <em>Plan_Bronce</em>)
+        y te mostraré <strong>exactamente cuánto pagarás</strong> en cada hospital de la red, ordenado de menor a mayor copago.
+      </div>
+    </div>
+  </div>
+
+  <!-- Input -->
+  <div class="input-bar">
+    <div class="input-row">
+      <textarea id="input" rows="1" placeholder="Ej: Tengo Plan Oro, me duele el estómago y tengo náuseas…"
+        onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+      <button id="sendBtn" onclick="sendMessage()" title="Enviar">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+    </div>
+    <p class="disclaimer">⚕️ Información orientativa. Confirma siempre con tu aseguradora.</p>
+  </div>
+
+</div>
+
+<script>
+  const messagesEl = document.getElementById('messages');
+  const inputEl    = document.getElementById('input');
+  const sendBtn    = document.getElementById('sendBtn');
+
+  let history = [];   // [{role, content}, ...]
+  let isLoading = false;
+
+  // ── Helpers ────────────────────────────────────────────────────────────
+  function scrollBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function autoResize(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  }
+
+  function sendChip(btn) {
+    inputEl.value = btn.textContent.trim().replace(/[🤢❤️🧠]/gu, '').trim();
+    // Hide chips after first use
+    document.getElementById('chips').style.display = 'none';
+    sendMessage();
+  }
+
+  // ── Render Markdown (minimal subset) ───────────────────────────────────
+  function renderMarkdown(text) {
+    return text
+      // Bold
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // Italic
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      // Inline code
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      // Headers → bold line
+      .replace(/^#{1,3} (.+)$/gm, '<strong>$1</strong>')
+      // Unordered list
+      .replace(/^[-•] (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>(\n|$))+/g, m => `<ul>${m}</ul>`)
+      // Numbered list
+      .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+      // Line breaks
+      .replace(/\n/g, '<br>');
+  }
+
+  // ── Add message bubble ─────────────────────────────────────────────────
+  function addMsg(role, content) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+    div.innerHTML = `
+      <div class="avatar">${role === 'user' ? '🧑' : '🤖'}</div>
+      <div class="bubble">${role === 'user' ? escapeHtml(content) : renderMarkdown(content)}</div>
+    `;
+    messagesEl.appendChild(div);
+    scrollBottom();
+    return div;
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Typing indicator ───────────────────────────────────────────────────
+  function showTyping() {
+    const div = document.createElement('div');
+    div.className = 'msg bot typing';
+    div.id = 'typing';
+    div.innerHTML = `
+      <div class="avatar">🤖</div>
+      <div class="bubble">
+        <div class="dot-t"></div><div class="dot-t"></div><div class="dot-t"></div>
+      </div>
+    `;
+    messagesEl.appendChild(div);
+    scrollBottom();
+  }
+
+  function hideTyping() {
+    document.getElementById('typing')?.remove();
+  }
+
+  // ── Send ───────────────────────────────────────────────────────────────
+  async function sendMessage() {
+    const text = inputEl.value.trim();
+    if (!text || isLoading) return;
+
+    // Hide suggestion chips permanently
+    document.getElementById('chips').style.display = 'none';
+
+    isLoading = true;
+    sendBtn.disabled = true;
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+
+    addMsg('user', text);
+    showTyping();
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, history }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: 'Error del servidor' }));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      hideTyping();
+      addMsg('assistant', data.response);
+
+      history.push({ role: 'user', content: text });
+      history.push({ role: 'assistant', content: data.response });
+
+      // Keep history bounded to last 20 messages
+      if (history.length > 20) history = history.slice(-20);
+
+    } catch (err) {
+      hideTyping();
+      addMsg('assistant', `⚠️ **Error:** ${err.message}. Verifica que el servidor esté corriendo con tu GITHUB_TOKEN configurado.`);
+    } finally {
+      isLoading = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  }
+</script>
+</body>
+</html>

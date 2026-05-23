@@ -1,0 +1,120 @@
+{
+  "hospitales": {
+    "Hospital Universitario": {
+      "especialidades": {
+        "Gastroenterologia": { "costo_consulta": 120, "disponible": true },
+        "Cardiologia":       { "costo_consulta": 150, "disponible": true },
+        "Neurologia":        { "costo_consulta": 160, "disponible": true },
+        "Pediatria":         { "costo_consulta": 100, "disponible": true },
+        "Dermatologia":      { "costo_consulta": 90,  "disponible": true }
+      },
+      "direccion": "Av. Principal 123, Zona Norte",
+      "telefono": "555-0101",
+      "rating": 4.5
+    },
+    "Clinica Central": {
+      "especialidades": {
+        "Gastroenterologia": { "costo_consulta": 80,  "disponible": true },
+        "Pediatria":         { "costo_consulta": 70,  "disponible": true },
+        "Dermatologia":      { "costo_consulta": 85,  "disponible": true },
+        "Medicina General":  { "costo_consulta": 50,  "disponible": true }
+      },
+      "direccion": "Calle 45 #678, Centro",
+      "telefono": "555-0202",
+      "rating": 4.2
+    },
+    "Centro Medico Norte": {
+      "especialidades": {
+        "Cardiologia":      { "costo_consulta": 130, "disponible": true },
+        "Neurologia":       { "costo_consulta": 140, "disponible": true },
+        "Ortopedia":        { "costo_consulta": 110, "disponible": true },
+        "Medicina General": { "costo_consulta": 60,  "disponible": true }
+      },
+      "direccion": "Blvd. Norte 456, Sector Industrial",
+      "telefono": "555-0303",
+      "rating": 4.7
+    },
+    "Policlinico Sur": {
+      "especialidades": {
+        "Ortopedia":        { "costo_consulta": 95,  "disponible": true },
+        "Dermatologia":     { "costo_consulta": 75,  "disponible": true },
+        "Medicina General": { "costo_consulta": 45,  "disponible": true },
+        "Pediatria":        { "costo_consulta": 65,  "disponible": true }
+      },
+      "direccion": "Av. Sur 789, Barrio Residencial",
+      "telefono": "555-0404",
+      "rating": 4.0
+    }
+  },
+  "planes": {
+    "Plan_Oro": {
+      "cobertura": 0.80,
+      "descripcion": "Cobertura premium del 80% en todas las especialidades de la red",
+      "deducible_anual": 500,
+      "especialidades_cubiertas": [
+        "Gastroenterologia", "Cardiologia", "Pediatria",
+        "Neurologia", "Dermatologia", "Ortopedia", "Medicina General"
+      ]
+    },
+    "Plan_Plata": {
+      "cobertura": 0.60,
+      "descripcion": "Cobertura estándar del 60% en especialidades seleccionadas",
+      "deducible_anual": 1000,
+      "especialidades_cubiertas": [
+        "Gastroenterologia", "Pediatria", "Dermatologia", "Medicina General", "Ortopedia"
+      ]
+    },
+    "Plan_Bronce": {
+      "cobertura": 0.40,
+      "descripcion": "Cobertura básica del 40% solo en atención primaria",
+      "deducible_anual": 2000,
+      "especialidades_cubiertas": [
+        "Medicina General", "Pediatria"
+      ]
+    }
+  },
+  "sintomas": {
+    "dolor de estomago":    "Gastroenterologia",
+    "dolor abdominal":      "Gastroenterologia",
+    "nauseas":              "Gastroenterologia",
+    "vomito":               "Gastroenterologia",
+    "acidez":               "Gastroenterologia",
+    "reflujo":              "Gastroenterologia",
+    "diarrea":              "Gastroenterologia",
+    "digestion":            "Gastroenterologia",
+    "dolor de pecho":       "Cardiologia",
+    "palpitaciones":        "Cardiologia",
+    "arritmia":             "Cardiologia",
+    "presion alta":         "Cardiologia",
+    "hipertension":         "Cardiologia",
+    "falta de aire":        "Cardiologia",
+    "dolor de cabeza":      "Neurologia",
+    "migrana":              "Neurologia",
+    "migraña":              "Neurologia",
+    "mareos":               "Neurologia",
+    "convulsiones":         "Neurologia",
+    "hormigueo":            "Neurologia",
+    "entumecimiento":       "Neurologia",
+    "fiebre en niños":      "Pediatria",
+    "tos en niños":         "Pediatria",
+    "gripe infantil":       "Pediatria",
+    "llanto excesivo":      "Pediatria",
+    "control pediatrico":   "Pediatria",
+    "sarpullido":           "Dermatologia",
+    "acne":                 "Dermatologia",
+    "picazon":              "Dermatologia",
+    "manchas en la piel":   "Dermatologia",
+    "urticaria":            "Dermatologia",
+    "eccema":               "Dermatologia",
+    "dolor de rodilla":     "Ortopedia",
+    "dolor de espalda":     "Ortopedia",
+    "fractura":             "Ortopedia",
+    "esguince":             "Ortopedia",
+    "dolor muscular":       "Ortopedia",
+    "gripe":                "Medicina General",
+    "fiebre":               "Medicina General",
+    "resfriado":            "Medicina General",
+    "consulta general":     "Medicina General",
+    "chequeo":              "Medicina General"
+  }
+}
