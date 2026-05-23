@@ -1,0 +1,1532 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+.env.example
+.gitignore
+app.py
+data/datos_seguro.json
+README.md
+requirements.txt
+src/__init__.py
+src/agent.py
+src/rag_engine.py
+src/tools.py
+static/index.html
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path=".env.example">
+# Copia este archivo como .env y completa los valores
+
+# Token de GitHub (necesario para GitHub Models API)
+# Obtén el tuyo en: https://github.com/settings/tokens
+# Permisos requeridos: ninguno especial (solo leer modelos públicos)
+GITHUB_TOKEN=tu_github_token_aqui
+
+# Modelo a usar (por defecto gpt-4o-mini — más rápido y económico)
+# Opciones: gpt-4o-mini | gpt-4o | Phi-4 | Mistral-small
+GITHUB_MODEL=gpt-4o-mini
+</file>
+
+<file path=".gitignore">
+# .gitignore
+.env
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+dist/
+*.egg-info/
+</file>
+
+<file path="app.py">
+"""
+Servidor FastAPI — punto de entrada de la aplicación.
+Sirve el frontend y expone el endpoint /chat para el agente.
+"""
+
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+load_dotenv()
+
+from src.agent import CopayAgent
+
+# ---------------------------------------------------------------------------
+# Pydantic models
+# ---------------------------------------------------------------------------
+
+
+class MessageIn(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000)
+    history: list[MessageIn] = Field(default_factory=list)
+
+
+class ChatResponse(BaseModel):
+    response: str
+
+
+# ---------------------------------------------------------------------------
+# App lifecycle
+# ---------------------------------------------------------------------------
+
+_agent: CopayAgent | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _agent
+    _agent = CopayAgent()  # inicializa RAG y cliente LLM una sola vez
+    yield
+
+
+app = FastAPI(
+    title="CopayBot — Estimador Agéntico de Copago",
+    version="1.0.0",
+    description="Agente IA que calcula tu copago médico según síntomas y plan de seguro.",
+    lifespan=lifespan,
+)
+
+# Archivos estáticos
+static_dir = Path(__file__).parent / "static"
+static_dir.mkdir(exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+
+# ---------------------------------------------------------------------------
+# Rutas
+# ---------------------------------------------------------------------------
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return FileResponse(str(static_dir / "index.html"))
+
+
+@app.post("/chat", response_model=ChatResponse, summary="Enviar mensaje al agente")
+async def chat(req: ChatRequest):
+    if _agent is None:
+        raise HTTPException(status_code=503, detail="Agente no inicializado.")
+
+    # Sanitizar historial: solo roles válidos
+    valid_roles = {"user", "assistant"}
+    history = [
+        {"role": m.role, "content": m.content}
+        for m in req.history
+        if m.role in valid_roles
+    ]
+
+    try:
+        reply = _agent.chat(history, req.message)
+        return ChatResponse(response=reply)
+    except EnvironmentError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Error del agente: {exc}")
+
+
+@app.get("/health", summary="Estado del servicio")
+async def health():
+    return {
+        "status": "ok",
+        "model": os.environ.get("GITHUB_MODEL", "gpt-4o-mini"),
+        "agent_ready": _agent is not None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Ejecución directa
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app:app", host="0.0.0.0", port=8001, reload=True)
+</file>
+
+<file path="data/datos_seguro.json">
+{
+  "hospitales": {
+    "Hospital Universitario": {
+      "especialidades": {
+        "Gastroenterologia": { "costo_consulta": 120, "disponible": true },
+        "Cardiologia":       { "costo_consulta": 150, "disponible": true },
+        "Neurologia":        { "costo_consulta": 160, "disponible": true },
+        "Pediatria":         { "costo_consulta": 100, "disponible": true },
+        "Dermatologia":      { "costo_consulta": 90,  "disponible": true }
+      },
+      "direccion": "Av. Principal 123, Zona Norte",
+      "telefono": "555-0101",
+      "rating": 4.5
+    },
+    "Clinica Central": {
+      "especialidades": {
+        "Gastroenterologia": { "costo_consulta": 80,  "disponible": true },
+        "Pediatria":         { "costo_consulta": 70,  "disponible": true },
+        "Dermatologia":      { "costo_consulta": 85,  "disponible": true },
+        "Medicina General":  { "costo_consulta": 50,  "disponible": true }
+      },
+      "direccion": "Calle 45 #678, Centro",
+      "telefono": "555-0202",
+      "rating": 4.2
+    },
+    "Centro Medico Norte": {
+      "especialidades": {
+        "Cardiologia":      { "costo_consulta": 130, "disponible": true },
+        "Neurologia":       { "costo_consulta": 140, "disponible": true },
+        "Ortopedia":        { "costo_consulta": 110, "disponible": true },
+        "Medicina General": { "costo_consulta": 60,  "disponible": true }
+      },
+      "direccion": "Blvd. Norte 456, Sector Industrial",
+      "telefono": "555-0303",
+      "rating": 4.7
+    },
+    "Policlinico Sur": {
+      "especialidades": {
+        "Ortopedia":        { "costo_consulta": 95,  "disponible": true },
+        "Dermatologia":     { "costo_consulta": 75,  "disponible": true },
+        "Medicina General": { "costo_consulta": 45,  "disponible": true },
+        "Pediatria":        { "costo_consulta": 65,  "disponible": true }
+      },
+      "direccion": "Av. Sur 789, Barrio Residencial",
+      "telefono": "555-0404",
+      "rating": 4.0
+    }
+  },
+  "planes": {
+    "Plan_Oro": {
+      "cobertura": 0.80,
+      "descripcion": "Cobertura premium del 80% en todas las especialidades de la red",
+      "deducible_anual": 500,
+      "especialidades_cubiertas": [
+        "Gastroenterologia", "Cardiologia", "Pediatria",
+        "Neurologia", "Dermatologia", "Ortopedia", "Medicina General"
+      ]
+    },
+    "Plan_Plata": {
+      "cobertura": 0.60,
+      "descripcion": "Cobertura estándar del 60% en especialidades seleccionadas",
+      "deducible_anual": 1000,
+      "especialidades_cubiertas": [
+        "Gastroenterologia", "Pediatria", "Dermatologia", "Medicina General", "Ortopedia"
+      ]
+    },
+    "Plan_Bronce": {
+      "cobertura": 0.40,
+      "descripcion": "Cobertura básica del 40% solo en atención primaria",
+      "deducible_anual": 2000,
+      "especialidades_cubiertas": [
+        "Medicina General", "Pediatria"
+      ]
+    }
+  },
+  "sintomas": {
+    "dolor de estomago":    "Gastroenterologia",
+    "dolor abdominal":      "Gastroenterologia",
+    "nauseas":              "Gastroenterologia",
+    "vomito":               "Gastroenterologia",
+    "acidez":               "Gastroenterologia",
+    "reflujo":              "Gastroenterologia",
+    "diarrea":              "Gastroenterologia",
+    "digestion":            "Gastroenterologia",
+    "dolor de pecho":       "Cardiologia",
+    "palpitaciones":        "Cardiologia",
+    "arritmia":             "Cardiologia",
+    "presion alta":         "Cardiologia",
+    "hipertension":         "Cardiologia",
+    "falta de aire":        "Cardiologia",
+    "dolor de cabeza":      "Neurologia",
+    "migrana":              "Neurologia",
+    "migraña":              "Neurologia",
+    "mareos":               "Neurologia",
+    "convulsiones":         "Neurologia",
+    "hormigueo":            "Neurologia",
+    "entumecimiento":       "Neurologia",
+    "fiebre en niños":      "Pediatria",
+    "tos en niños":         "Pediatria",
+    "gripe infantil":       "Pediatria",
+    "llanto excesivo":      "Pediatria",
+    "control pediatrico":   "Pediatria",
+    "sarpullido":           "Dermatologia",
+    "acne":                 "Dermatologia",
+    "picazon":              "Dermatologia",
+    "manchas en la piel":   "Dermatologia",
+    "urticaria":            "Dermatologia",
+    "eccema":               "Dermatologia",
+    "dolor de rodilla":     "Ortopedia",
+    "dolor de espalda":     "Ortopedia",
+    "fractura":             "Ortopedia",
+    "esguince":             "Ortopedia",
+    "dolor muscular":       "Ortopedia",
+    "gripe":                "Medicina General",
+    "fiebre":               "Medicina General",
+    "resfriado":            "Medicina General",
+    "consulta general":     "Medicina General",
+    "chequeo":              "Medicina General"
+  }
+}
+</file>
+
+<file path="README.md">
+# CopayBot 🏥 — Estimador Agéntico de Copago Médico
+
+Agente conversacional que ayuda al paciente a entender su cobertura **antes** de atenderse.  
+El paciente describe sus síntomas, el agente deduce la especialidad, cruza los datos con su plan de seguro y muestra exactamente **cuánto pagar y en qué hospital de la red**.
+
+---
+
+## Arquitectura
+
+```
+┌─────────────┐   HTTP POST /chat   ┌──────────────────────────────┐
+│  Frontend   │ ─────────────────▶ │        FastAPI (app.py)       │
+│ (index.html)│ ◀───────────────── │                               │
+└─────────────┘                    │  ┌────────────┐               │
+                                   │  │ CopayAgent │               │
+                                   │  │ (agent.py) │               │
+                                   │  └─────┬──────┘               │
+                                   │        │                       │
+                              RAG  │  ┌─────▼──────┐               │
+                          TF-IDF   │  │ RAGEngine  │◀── datos_seguro│
+                          numpy    │  │(rag_engine)│    .json       │
+                                   │  └─────┬──────┘               │
+                                   │        │ context               │
+                           GitHub  │  ┌─────▼──────┐               │
+                            Models │  │  OpenAI    │               │
+                              API  │  │  SDK       │               │
+                                   │  └─────┬──────┘               │
+                             Tool  │  ┌─────▼──────┐               │
+                           Calls   │  │  tools.py  │               │
+                                   │  │calcular_   │               │
+                                   │  │copago      │               │
+                                   │  └────────────┘               │
+                                   └──────────────────────────────┘
+```
+
+### Flujo agéntico completo
+
+1. **Usuario** escribe: *"Tengo Plan Oro, me duele el estómago y tengo náuseas"*
+2. **RAG** recupera fragmentos relevantes de hospitales, planes y síntomas del JSON
+3. El **LLM** (gpt-4o-mini vía GitHub Models) decide llamar `obtener_especialidad_por_sintoma("dolor de estómago, náuseas")`
+4. Herramienta responde: `{"especialidad": "Gastroenterologia"}`
+5. LLM llama `calcular_copago("Gastroenterologia", "Plan_Oro")`
+6. Herramienta recorre hospitales, aplica la cobertura del 80% y devuelve tabla ordenada
+7. **LLM** formatea la respuesta final natural para el paciente
+
+---
+
+## Requisitos
+
+- Python 3.11+
+- Una cuenta en GitHub (para el token gratuito de GitHub Models)
+
+---
+
+## Configuración local
+
+```bash
+# 1. Clonar y entrar al proyecto
+git clone https://github.com/TU_USUARIO/copaybot.git
+cd copaybot
+
+# 2. Crear entorno virtual
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # macOS/Linux
+
+# 3. Instalar dependencias
+pip install -r requirements.txt
+
+# 4. Configurar el token de GitHub
+copy .env.example .env
+# Edita .env y pega tu token:
+# GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+
+# 5. Iniciar el servidor
+python app.py
+```
+
+Abre **http://localhost:8000** en tu navegador.
+
+### Obtener el GITHUB_TOKEN
+
+1. Ve a [github.com/settings/tokens](https://github.com/settings/tokens)
+2. Click **Generate new token (classic)**
+3. Nombre: `CopayBot`, sin permisos adicionales necesarios
+4. Copia el token y pégalo en tu `.env`
+
+---
+
+## Despliegue público
+
+### Opción A — Railway (recomendado, gratis)
+
+1. Sube tu repo a GitHub (asegúrate de NO subir `.env`)
+2. Ve a [railway.app](https://railway.app) → **New Project → Deploy from GitHub**
+3. Selecciona el repo, en **Variables** agrega:
+   - `GITHUB_TOKEN` = tu token
+   - `GITHUB_MODEL` = `gpt-4o-mini`
+4. En **Settings** agrega el comando de inicio: `uvicorn app:app --host 0.0.0.0 --port $PORT`
+5. Railway generará una URL pública automáticamente ✅
+
+### Opción B — Render
+
+1. Nuevo **Web Service** desde tu repo en GitHub
+2. Runtime: **Python 3**
+3. Build command: `pip install -r requirements.txt`
+4. Start command: `uvicorn app:app --host 0.0.0.0 --port $PORT`
+5. Variables de entorno: `GITHUB_TOKEN` y `GITHUB_MODEL`
+
+### Opción C — GitHub Codespaces (demo rápida)
+
+```bash
+# Desde el Codespace
+pip install -r requirements.txt
+cp .env.example .env && nano .env  # pega tu token
+python app.py
+# Codespaces abrirá un puerto público automáticamente
+```
+
+---
+
+## Datos mock (`data/datos_seguro.json`)
+
+| Entidad | Contenido |
+|---------|-----------|
+| **hospitales** | 4 hospitales con especialidades y costo de consulta |
+| **planes** | Plan_Oro (80%), Plan_Plata (60%), Plan_Bronce (40%) |
+| **sintomas** | ~35 síntomas mapeados a especialidades |
+
+Para ampliar la red, simplemente edita el JSON — no hace falta tocar el código.
+
+---
+
+## Estructura del proyecto
+
+```
+copaybot/
+├── app.py                  # FastAPI — punto de entrada
+├── requirements.txt
+├── .env.example
+├── .gitignore
+├── data/
+│   └── datos_seguro.json   # Base de datos mock
+├── src/
+│   ├── agent.py            # Agente LLM con function calling
+│   ├── rag_engine.py       # Motor RAG (TF-IDF + coseno, numpy)
+│   └── tools.py            # Herramientas: calcular_copago, mapeo síntomas
+└── static/
+    └── index.html          # Interfaz de chat (HTML/CSS/JS puro)
+```
+
+---
+
+## Licencia
+
+MIT — úsalo y adáptalo libremente.
+</file>
+
+<file path="requirements.txt">
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+openai>=1.58.0
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+numpy>=1.24.0
+</file>
+
+<file path="src/__init__.py">
+
+</file>
+
+<file path="src/agent.py">
+"""
+Agente conversacional CopayBot.
+Usa GitHub Models API (compatible con OpenAI SDK) + function calling + RAG.
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List
+
+from openai import OpenAI
+
+from src.rag_engine import RAGEngine
+from src.tools import TOOL_FUNCTIONS, TOOLS
+
+# ---------------------------------------------------------------------------
+# System prompt con slot para contexto RAG
+# ---------------------------------------------------------------------------
+
+_SYSTEM_PROMPT_TEMPLATE = """\
+Eres **CopayBot**, un asistente virtual especializado en ayudar a pacientes a entender \
+su cobertura médica y estimar su copago ANTES de ir al hospital.
+
+## Tu misión
+1. Escuchar los síntomas del paciente con empatía.
+2. Deducir la especialidad médica adecuada usando la herramienta `obtener_especialidad_por_sintoma`.
+3. Calcular el copago exacto usando `calcular_copago` con la especialidad y el plan del paciente.
+4. Presentar las opciones de hospitales ordenadas de menor a mayor copago.
+5. Si el paciente no menciona su plan de seguro, **pregúntalo** antes de calcular.
+
+## Reglas importantes
+- NUNCA inventes cifras ni hospitales; usa solo lo que devuelvan las herramientas.
+- Si la herramienta devuelve un error, explícaselo al paciente de forma amigable.
+- Responde siempre en **español**, con tono profesional pero cercano.
+- Cuando presentes el resultado, incluye una tabla o lista clara con: hospital, copago, teléfono y rating.
+- Al final sugiere siempre el hospital más económico.
+
+## Conocimiento recuperado (RAG) relevante para esta consulta
+{rag_context}
+"""
+
+
+class CopayAgent:
+    """Agente agéntico con RAG + function calling sobre GitHub Models API."""
+
+    def __init__(self) -> None:
+        token = os.environ.get("GITHUB_TOKEN", "")
+        if not token:
+            raise EnvironmentError(
+                "La variable de entorno GITHUB_TOKEN no está configurada. "
+                "Obtén tu token en https://github.com/settings/tokens"
+            )
+
+        self.client = OpenAI(
+            base_url="https://models.inference.ai.azure.com",
+            api_key=token,
+        )
+        self.model = os.environ.get("GITHUB_MODEL", "gpt-4o-mini")
+
+        data_path = Path(__file__).parent.parent / "data" / "datos_seguro.json"
+        self.rag = RAGEngine(str(data_path))
+
+    # ------------------------------------------------------------------
+    # RAG context builder
+    # ------------------------------------------------------------------
+
+    def _rag_context(self, query: str) -> str:
+        results = self.rag.retrieve(query, top_k=6)
+        if not results:
+            return "Sin contexto adicional disponible."
+        lines = [f"- {doc}" for doc, _, _ in results]
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------
+    # Tool execution
+    # ------------------------------------------------------------------
+
+    def _run_tool(self, name: str, args_json: str) -> str:
+        try:
+            args: Dict[str, Any] = json.loads(args_json)
+        except json.JSONDecodeError:
+            return json.dumps({"error": "Argumentos de herramienta con formato inválido."})
+
+        fn = TOOL_FUNCTIONS.get(name)
+        if fn is None:
+            return json.dumps({"error": f"Herramienta '{name}' no existe."})
+
+        try:
+            result = fn(**args)
+            return json.dumps(result, ensure_ascii=False, indent=2)
+        except TypeError as exc:
+            return json.dumps({"error": f"Error de parámetros: {exc}"})
+        except Exception as exc:
+            return json.dumps({"error": str(exc)})
+
+    # ------------------------------------------------------------------
+    # Main chat entrypoint
+    # ------------------------------------------------------------------
+
+    def chat(self, history: List[Dict], user_message: str) -> str:
+        """
+        Recibe el historial anterior y el nuevo mensaje del usuario.
+        Ejecuta el bucle agéntico (puede llamar herramientas N veces) y
+        devuelve la respuesta final en texto.
+        """
+        rag_context = self._rag_context(user_message)
+        system_content = _SYSTEM_PROMPT_TEMPLATE.format(rag_context=rag_context)
+
+        messages: List[Dict] = [{"role": "system", "content": system_content}]
+        messages.extend(history)
+        messages.append({"role": "user", "content": user_message})
+
+        # Bucle agéntico — máximo 5 rondas para evitar loops infinitos
+        for _ in range(5):
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                tools=TOOLS,
+                tool_choice="auto",
+                temperature=0.2,
+                max_tokens=1500,
+            )
+
+            choice = response.choices[0]
+            msg = choice.message
+
+            # Sin llamadas a herramientas → respuesta final
+            if not msg.tool_calls:
+                return msg.content or ""
+
+            # Agregar el turno del asistente con las tool_calls
+            messages.append({
+                "role": "assistant",
+                "content": msg.content,
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in msg.tool_calls
+                ],
+            })
+
+            # Ejecutar cada herramienta y agregar resultados
+            for tc in msg.tool_calls:
+                tool_result = self._run_tool(tc.function.name, tc.function.arguments)
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "content": tool_result,
+                })
+
+        # Si se agotaron los ciclos, pedirle al modelo que resuma
+        messages.append({
+            "role": "user",
+            "content": "Por favor resume la información obtenida y da una respuesta final al paciente.",
+        })
+        fallback = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=0.2,
+            max_tokens=1000,
+        )
+        return fallback.choices[0].message.content or "No pude generar una respuesta. Intenta de nuevo."
+</file>
+
+<file path="src/rag_engine.py">
+"""
+RAG Engine — TF-IDF sobre numpy (sin dependencias pesadas de ML).
+Indexa hospitales, planes y síntomas del JSON de datos y devuelve
+los fragmentos más relevantes para enriquecer el prompt del LLM.
+"""
+
+import json
+import re
+import numpy as np
+from pathlib import Path
+from typing import List, Tuple
+
+
+Document = Tuple[str, dict, float]  # (texto, metadato, score)
+
+
+class RAGEngine:
+    """Motor RAG basado en TF-IDF + coseno sobre numpy."""
+
+    def __init__(self, data_path: str):
+        self.documents: List[str] = []
+        self.metadata: List[dict] = []
+        self.tfidf_matrix: np.ndarray = None
+        self._idf: np.ndarray = None
+        self.vocabulary: dict = {}
+
+        self._load_and_index(data_path)
+
+    # ------------------------------------------------------------------
+    # Carga e indexación
+    # ------------------------------------------------------------------
+
+    def _load_and_index(self, data_path: str) -> None:
+        with open(data_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+
+        # 1. Documentos de hospitales/especialidades
+        for hospital, info in data["hospitales"].items():
+            for especialidad, detalles in info["especialidades"].items():
+                text = (
+                    f"Hospital {hospital} ofrece {especialidad}. "
+                    f"Costo de consulta {detalles['costo_consulta']} pesos. "
+                    f"Dirección {info['direccion']}. "
+                    f"Teléfono {info['telefono']}. "
+                    f"Calificación {info['rating']} de 5."
+                )
+                self.documents.append(text)
+                self.metadata.append({
+                    "tipo": "hospital",
+                    "hospital": hospital,
+                    "especialidad": especialidad,
+                    "costo": detalles["costo_consulta"],
+                })
+
+        # 2. Documentos de planes
+        for plan, info in data["planes"].items():
+            text = (
+                f"Plan de seguro {plan}. "
+                f"Cobertura del {int(info['cobertura'] * 100)} por ciento. "
+                f"{info['descripcion']}. "
+                f"Especialidades cubiertas: {', '.join(info['especialidades_cubiertas'])}. "
+                f"Deducible anual {info['deducible_anual']} pesos."
+            )
+            self.documents.append(text)
+            self.metadata.append({"tipo": "plan", "plan": plan})
+
+        # 3. Documentos de síntomas
+        for sintoma, especialidad in data["sintomas"].items():
+            text = (
+                f"Síntoma {sintoma} corresponde a la especialidad médica {especialidad}. "
+                f"El paciente con {sintoma} debe consultar {especialidad}."
+            )
+            self.documents.append(text)
+            self.metadata.append({
+                "tipo": "sintoma",
+                "sintoma": sintoma,
+                "especialidad": especialidad,
+            })
+
+        self._build_tfidf()
+
+    # ------------------------------------------------------------------
+    # TF-IDF
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_text(text: str) -> str:
+        """Minúsculas + quitar acentos."""
+        replacements = str.maketrans(
+            "áéíóúüñÁÉÍÓÚÜÑ",
+            "aeiouunAEIOUUN",
+        )
+        return text.lower().translate(replacements)
+
+    def _tokenize(self, text: str) -> List[str]:
+        return re.findall(r"[a-z0-9]+", self._normalize_text(text))
+
+    def _build_tfidf(self) -> None:
+        tokenized = [self._tokenize(d) for d in self.documents]
+
+        # Vocabulario
+        vocab_set: set = set()
+        for tokens in tokenized:
+            vocab_set.update(tokens)
+        self.vocabulary = {w: i for i, w in enumerate(sorted(vocab_set))}
+        V = len(self.vocabulary)
+        N = len(self.documents)
+
+        # Frecuencia de documentos por término
+        df = np.zeros(V, dtype=np.float32)
+        for tokens in tokenized:
+            for t in set(tokens):
+                if t in self.vocabulary:
+                    df[self.vocabulary[t]] += 1
+
+        # IDF suavizado
+        self._idf = np.log((N + 1) / (df + 1)).astype(np.float32) + 1.0
+
+        # Matriz TF-IDF (N × V)
+        matrix = np.zeros((N, V), dtype=np.float32)
+        for i, tokens in enumerate(tokenized):
+            if not tokens:
+                continue
+            freq: dict = {}
+            for t in tokens:
+                freq[t] = freq.get(t, 0) + 1
+            for t, cnt in freq.items():
+                if t in self.vocabulary:
+                    j = self.vocabulary[t]
+                    matrix[i, j] = (cnt / len(tokens)) * self._idf[j]
+
+        # Normalizar filas (coseno)
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        self.tfidf_matrix = matrix / norms
+
+    # ------------------------------------------------------------------
+    # Recuperación
+    # ------------------------------------------------------------------
+
+    def retrieve(self, query: str, top_k: int = 6) -> List[Document]:
+        """Devuelve los documentos más similares a la consulta."""
+        tokens = self._tokenize(query)
+        V = len(self.vocabulary)
+        q_vec = np.zeros(V, dtype=np.float32)
+
+        for t in tokens:
+            if t in self.vocabulary:
+                q_vec[self.vocabulary[t]] += 1.0
+
+        if q_vec.sum() == 0:
+            return []
+
+        q_vec = q_vec * self._idf
+        norm = np.linalg.norm(q_vec)
+        if norm > 0:
+            q_vec /= norm
+
+        scores = self.tfidf_matrix @ q_vec
+        top_idx = np.argsort(scores)[::-1][:top_k]
+
+        results: List[Document] = []
+        for idx in top_idx:
+            if scores[idx] > 0.05:
+                results.append((self.documents[idx], self.metadata[idx], float(scores[idx])))
+        return results
+</file>
+
+<file path="src/tools.py">
+"""
+Herramientas (Tools) disponibles para el agente LLM.
+Implementan la lógica de negocio: cálculo de copago y mapeo de síntomas.
+"""
+
+import json
+from pathlib import Path
+from typing import Any, Dict
+
+_DATA: Dict | None = None
+
+
+def _get_data() -> Dict:
+    global _DATA
+    if _DATA is None:
+        path = Path(__file__).parent.parent / "data" / "datos_seguro.json"
+        with open(path, "r", encoding="utf-8") as f:
+            _DATA = json.load(f)
+    return _DATA
+
+
+def _match_key(key: str, mapping: Dict) -> str | None:
+    """Búsqueda insensible a mayúsculas/acentos en un diccionario."""
+    if key in mapping:
+        return key
+    for k in mapping:
+        if k.lower() == key.lower():
+            return k
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Tool 1: calcular_copago
+# ---------------------------------------------------------------------------
+
+def calcular_copago(especialidad: str, plan: str) -> Dict[str, Any]:
+    """
+    Calcula el copago exacto por hospital para una especialidad y plan dados.
+    Devuelve la lista de hospitales de la red ordenada de menor a mayor copago.
+    """
+    data = _get_data()
+
+    # Validar plan
+    plan_key = _match_key(plan, data["planes"])
+    if not plan_key:
+        return {
+            "error": f"Plan '{plan}' no reconocido.",
+            "planes_disponibles": list(data["planes"].keys()),
+        }
+    plan_info = data["planes"][plan_key]
+    cobertura = plan_info["cobertura"]
+
+    # Validar que la especialidad está cubierta
+    cubiertas = plan_info["especialidades_cubiertas"]
+    esp_key = _match_key(especialidad, {e: e for e in cubiertas})
+    if not esp_key:
+        return {
+            "error": (
+                f"La especialidad '{especialidad}' NO está cubierta por el {plan_key}. "
+                f"Este plan cubre: {', '.join(cubiertas)}."
+            ),
+            "sugerencia": "Considera consultar Medicina General (cubierta en todos los planes) o actualizar tu plan.",
+        }
+
+    # Buscar hospitales con esa especialidad
+    opciones = []
+    for hospital, h_info in data["hospitales"].items():
+        h_esp_key = _match_key(esp_key, h_info["especialidades"])
+        if not h_esp_key:
+            continue
+        costo_total = h_info["especialidades"][h_esp_key]["costo_consulta"]
+        costo_cubierto = round(costo_total * cobertura, 2)
+        copago = round(costo_total - costo_cubierto, 2)
+        opciones.append({
+            "hospital": hospital,
+            "direccion": h_info["direccion"],
+            "telefono": h_info["telefono"],
+            "rating": h_info["rating"],
+            "costo_total_consulta": costo_total,
+            "cubre_el_seguro": costo_cubierto,
+            "tu_copago": copago,
+        })
+
+    if not opciones:
+        return {
+            "error": f"Ningún hospital de la red ofrece {esp_key} actualmente.",
+            "mensaje": "Consulta con tu aseguradora para opciones fuera de la red.",
+        }
+
+    opciones.sort(key=lambda x: x["tu_copago"])
+
+    return {
+        "especialidad": esp_key,
+        "plan": plan_key,
+        "cobertura_del_seguro": f"{int(cobertura * 100)}%",
+        "opciones_hospitales": opciones,
+        "hospital_recomendado": opciones[0]["hospital"],
+        "copago_minimo": opciones[0]["tu_copago"],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 2: obtener_especialidad_por_sintoma
+# ---------------------------------------------------------------------------
+
+def obtener_especialidad_por_sintoma(sintoma: str) -> Dict[str, str]:
+    """
+    Mapea la descripción de síntomas del paciente a la especialidad médica adecuada.
+    """
+    data = _get_data()
+    sintoma_norm = sintoma.lower()
+
+    # Coincidencia directa o por contenido
+    for s, esp in data["sintomas"].items():
+        if s in sintoma_norm or sintoma_norm in s:
+            return {"especialidad": esp, "sintoma_mapeado": s}
+
+    # Coincidencia por palabras clave (intersección de tokens)
+    best_esp: str | None = None
+    best_score = 0
+    words_q = set(sintoma_norm.split())
+    for s, esp in data["sintomas"].items():
+        score = len(words_q & set(s.split()))
+        if score > best_score:
+            best_score = score
+            best_esp = esp
+
+    if best_esp and best_score > 0:
+        return {"especialidad": best_esp, "sintoma_mapeado": sintoma}
+
+    return {
+        "especialidad": "Medicina General",
+        "sintoma_mapeado": sintoma,
+        "nota": "No se identificó especialidad específica; se recomienda Medicina General como primer contacto.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Definiciones OpenAI-compatible para function calling
+# ---------------------------------------------------------------------------
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "calcular_copago",
+            "description": (
+                "Calcula el copago exacto que pagará el paciente en cada hospital de la red "
+                "para una especialidad médica y plan de seguro específicos. "
+                "Devuelve las opciones ordenadas de menor a mayor copago y señala la más económica."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "especialidad": {
+                        "type": "string",
+                        "description": (
+                            "Especialidad médica requerida. Ejemplos: "
+                            "'Gastroenterologia', 'Cardiologia', 'Neurologia', "
+                            "'Pediatria', 'Dermatologia', 'Ortopedia', 'Medicina General'."
+                        ),
+                    },
+                    "plan": {
+                        "type": "string",
+                        "description": (
+                            "Nombre del plan de seguro del paciente. "
+                            "Valores posibles: 'Plan_Oro', 'Plan_Plata', 'Plan_Bronce'."
+                        ),
+                    },
+                },
+                "required": ["especialidad", "plan"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "obtener_especialidad_por_sintoma",
+            "description": (
+                "Determina la especialidad médica más apropiada a partir de los síntomas "
+                "descritos por el paciente. Útil cuando el paciente no sabe qué especialidad necesita."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sintoma": {
+                        "type": "string",
+                        "description": "Descripción libre de los síntomas del paciente.",
+                    }
+                },
+                "required": ["sintoma"],
+            },
+        },
+    },
+]
+
+# Mapa nombre → función para ejecución dinámica
+TOOL_FUNCTIONS = {
+    "calcular_copago": calcular_copago,
+    "obtener_especialidad_por_sintoma": obtener_especialidad_por_sintoma,
+}
+</file>
+
+<file path="static/index.html">
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CopayBot — Estimador de Copago Médico</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    /* ── Reset & tokens ───────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:          #0f172a;
+      --bg2:         #1e293b;
+      --surface:     #1e293b;
+      --surface2:    #263348;
+      --primary:     #38bdf8;
+      --primary-d:   #0ea5e9;
+      --primary-glow:rgba(56,189,248,.25);
+      --accent:      #818cf8;
+      --bot-bg:      #263348;
+      --user-bg:     linear-gradient(135deg,#38bdf8,#818cf8);
+      --text:        #e2e8f0;
+      --muted:       #64748b;
+      --border:      rgba(148,163,184,.12);
+      --radius:      18px;
+      --radius-sm:   10px;
+      --shadow:      0 8px 32px rgba(0,0,0,.4);
+      --shadow-sm:   0 2px 12px rgba(0,0,0,.3);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background-image:
+        radial-gradient(ellipse 80% 50% at 20% -10%, rgba(56,189,248,.08) 0%, transparent 60%),
+        radial-gradient(ellipse 60% 40% at 80% 110%, rgba(129,140,248,.07) 0%, transparent 60%);
+    }
+
+    /* ── Header ──────────────────────────────────────────────── */
+    header {
+      width: 100%;
+      background: rgba(30,41,59,.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 1px 0 rgba(255,255,255,.04), var(--shadow-sm);
+      flex-shrink: 0;
+      position: sticky; top: 0; z-index: 10;
+    }
+    .logo {
+      width: 44px; height: 44px;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      border-radius: 13px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px;
+      box-shadow: 0 0 20px rgba(56,189,248,.35);
+      flex-shrink: 0;
+    }
+    .header-text h1 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      background: linear-gradient(90deg, #e2e8f0, #94a3b8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .header-text p { font-size: .72rem; color: var(--muted); margin-top: 1px; font-weight: 400; }
+    .status-dot {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 7px;
+      font-size: .72rem; color: var(--muted);
+      background: rgba(34,197,94,.1);
+      border: 1px solid rgba(34,197,94,.2);
+      padding: 5px 11px;
+      border-radius: 20px;
+    }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 6px #22c55e;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;box-shadow:0 0 6px #22c55e} 50%{opacity:.5;box-shadow:0 0 2px #22c55e} }
+
+    /* ── Main layout ─────────────────────────────────────────── */
+    .chat-wrapper {
+      width: 100%;
+      max-width: 800px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 0 16px;
+      overflow: hidden;
+    }
+
+    /* ── Chips de sugerencias ────────────────────────────────── */
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 16px 0 6px;
+      flex-shrink: 0;
+    }
+    .chip {
+      background: var(--surface2);
+      border: 1px solid rgba(148,163,184,.15);
+      border-radius: 22px;
+      padding: 7px 15px;
+      font-size: .75rem;
+      cursor: pointer;
+      transition: all .2s;
+      color: #94a3b8;
+      font-weight: 500;
+      font-family: inherit;
+    }
+    .chip:hover {
+      background: var(--primary-glow);
+      color: var(--primary);
+      border-color: rgba(56,189,248,.4);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 16px rgba(56,189,248,.15);
+    }
+
+    /* ── Messages area ───────────────────────────────────────── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 0 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .msg {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      max-width: 88%;
+      animation: fadeUp .3s cubic-bezier(.22,1,.36,1);
+    }
+    @keyframes fadeUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:none} }
+
+    .msg.bot  { align-self: flex-start; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 16px; flex-shrink: 0;
+      box-shadow: 0 0 14px rgba(56,189,248,.3);
+    }
+    .msg.user .avatar {
+      background: linear-gradient(135deg, #475569, #334155);
+      box-shadow: none;
+    }
+
+    .bubble {
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      font-size: .875rem;
+      line-height: 1.6;
+      box-shadow: var(--shadow-sm);
+      transition: box-shadow .2s;
+    }
+    .msg.bot .bubble {
+      background: var(--bot-bg);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 5px;
+      color: var(--text);
+    }
+    .msg.user .bubble {
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      color: #fff;
+      border-bottom-right-radius: 5px;
+      border: none;
+      box-shadow: 0 4px 20px rgba(56,189,248,.25);
+    }
+
+    /* Markdown-like content inside bubbles */
+    .bubble table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: .8rem; }
+    .bubble th, .bubble td { border: 1px solid rgba(148,163,184,.18); padding: 6px 10px; text-align: left; }
+    .bubble th { background: rgba(56,189,248,.1); color: var(--primary); font-weight: 600; }
+    .bubble tr:nth-child(even) td { background: rgba(255,255,255,.02); }
+    .bubble strong { font-weight: 600; color: #f1f5f9; }
+    .bubble em { font-style: italic; color: #94a3b8; }
+    .bubble code { background: rgba(56,189,248,.1); color: var(--primary); border-radius: 5px; padding: 2px 6px; font-size: .8rem; font-family: 'Fira Code', monospace; }
+    .bubble ul { padding-left: 20px; margin-top: 6px; }
+    .bubble li { margin-bottom: 4px; color: #cbd5e1; }
+    .msg.user .bubble strong { color: #fff; }
+    .msg.user .bubble em { color: rgba(255,255,255,.75); }
+
+    /* Typing indicator */
+    .typing .bubble {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 14px 18px;
+    }
+    .typing .dot-t {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--primary);
+      animation: bounce .9s infinite;
+    }
+    .typing .dot-t:nth-child(2) { animation-delay: .18s; }
+    .typing .dot-t:nth-child(3) { animation-delay: .36s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-8px)} }
+
+    /* ── Input bar ───────────────────────────────────────────── */
+    .input-bar {
+      background: rgba(30,41,59,.9);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-top: 1px solid var(--border);
+      padding: 14px 0 18px;
+      flex-shrink: 0;
+    }
+    .input-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      background: var(--surface2);
+      border: 1.5px solid rgba(148,163,184,.15);
+      border-radius: var(--radius);
+      padding: 8px 8px 8px 16px;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .input-row:focus-within {
+      border-color: rgba(56,189,248,.5);
+      box-shadow: 0 0 0 3px rgba(56,189,248,.08);
+    }
+    textarea {
+      flex: 1;
+      resize: none;
+      border: none;
+      background: transparent;
+      padding: 4px 0;
+      font-size: .9rem;
+      font-family: inherit;
+      outline: none;
+      min-height: 28px;
+      max-height: 130px;
+      overflow-y: auto;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    textarea::placeholder { color: var(--muted); }
+    #sendBtn {
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius-sm);
+      width: 40px; height: 40px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      transition: all .2s;
+      flex-shrink: 0;
+      box-shadow: 0 0 16px rgba(56,189,248,.3);
+    }
+    #sendBtn:hover {
+      transform: scale(1.05);
+      box-shadow: 0 0 24px rgba(56,189,248,.5);
+    }
+    #sendBtn:disabled {
+      background: var(--border);
+      box-shadow: none;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .disclaimer {
+      text-align: center;
+      font-size: .67rem;
+      color: var(--muted);
+      margin-top: 8px;
+      letter-spacing: .01em;
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────── */
+    #messages::-webkit-scrollbar { width: 4px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: rgba(148,163,184,.2); border-radius: 4px; }
+    #messages::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.35); }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">🏥</div>
+  <div class="header-text">
+    <h1>CopayBot</h1>
+    <p>Estimador agéntico de copago y cobertura</p>
+  </div>
+  <div class="status-dot"><div class="dot"></div>En línea</div>
+</header>
+
+<!-- CHAT -->
+<div class="chat-wrapper">
+
+  <!-- Chips -->
+  <div class="suggestions" id="chips">
+    <button class="chip" onclick="sendChip(this)">Tengo Plan Oro y me duele el estómago 🤢</button>
+    <button class="chip" onclick="sendChip(this)">Plan Plata, dolor de pecho y palpitaciones ❤️</button>
+    <button class="chip" onclick="sendChip(this)">¿Qué cubre el Plan Bronce?</button>
+    <button class="chip" onclick="sendChip(this)">Tengo migraña fuerte, Plan Plata 🧠</button>
+  </div>
+
+  <!-- Messages -->
+  <div id="messages">
+    <!-- Mensaje de bienvenida -->
+    <div class="msg bot">
+      <div class="avatar">🤖</div>
+      <div class="bubble">
+        ¡Hola! Soy <strong>CopayBot</strong>. 👋<br>
+        Cuéntame tus síntomas y dime tu plan de seguro (<em>Plan_Oro</em>, <em>Plan_Plata</em> o <em>Plan_Bronce</em>)
+        y te mostraré <strong>exactamente cuánto pagarás</strong> en cada hospital de la red, ordenado de menor a mayor copago.
+      </div>
+    </div>
+  </div>
+
+  <!-- Input -->
+  <div class="input-bar">
+    <div class="input-row">
+      <textarea id="input" rows="1" placeholder="Ej: Tengo Plan Oro, me duele el estómago y tengo náuseas…"
+        onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+      <button id="sendBtn" onclick="sendMessage()" title="Enviar">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+          stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"/>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+      </button>
+    </div>
+    <p class="disclaimer">⚕️ Información orientativa. Confirma siempre con tu aseguradora.</p>
+  </div>
+
+</div>
+
+<script>
+  const messagesEl = document.getElementById('messages');
+  const inputEl    = document.getElementById('input');
+  const sendBtn    = document.getElementById('sendBtn');
+
+  let history = [];   // [{role, content}, ...]
+  let isLoading = false;
+
+  // ── Helpers ────────────────────────────────────────────────────────────
+  function scrollBottom() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function autoResize(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 140) + 'px';
+  }
+
+  function handleKey(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  }
+
+  function sendChip(btn) {
+    inputEl.value = btn.textContent.trim().replace(/[🤢❤️🧠]/gu, '').trim();
+    // Hide chips after first use
+    document.getElementById('chips').style.display = 'none';
+    sendMessage();
+  }
+
+  // ── Render Markdown (minimal subset) ───────────────────────────────────
+  function renderMarkdown(text) {
+    return text
+      // Bold
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // Italic
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      // Inline code
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      // Headers → bold line
+      .replace(/^#{1,3} (.+)$/gm, '<strong>$1</strong>')
+      // Unordered list
+      .replace(/^[-•] (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>(\n|$))+/g, m => `<ul>${m}</ul>`)
+      // Numbered list
+      .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+      // Line breaks
+      .replace(/\n/g, '<br>');
+  }
+
+  // ── Add message bubble ─────────────────────────────────────────────────
+  function addMsg(role, content) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+    div.innerHTML = `
+      <div class="avatar">${role === 'user' ? '🧑' : '🤖'}</div>
+      <div class="bubble">${role === 'user' ? escapeHtml(content) : renderMarkdown(content)}</div>
+    `;
+    messagesEl.appendChild(div);
+    scrollBottom();
+    return div;
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Typing indicator ───────────────────────────────────────────────────
+  function showTyping() {
+    const div = document.createElement('div');
+    div.className = 'msg bot typing';
+    div.id = 'typing';
+    div.innerHTML = `
+      <div class="avatar">🤖</div>
+      <div class="bubble">
+        <div class="dot-t"></div><div class="dot-t"></div><div class="dot-t"></div>
+      </div>
+    `;
+    messagesEl.appendChild(div);
+    scrollBottom();
+  }
+
+  function hideTyping() {
+    document.getElementById('typing')?.remove();
+  }
+
+  // ── Send ───────────────────────────────────────────────────────────────
+  async function sendMessage() {
+    const text = inputEl.value.trim();
+    if (!text || isLoading) return;
+
+    // Hide suggestion chips permanently
+    document.getElementById('chips').style.display = 'none';
+
+    isLoading = true;
+    sendBtn.disabled = true;
+    inputEl.value = '';
+    inputEl.style.height = 'auto';
+
+    addMsg('user', text);
+    showTyping();
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, history }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: 'Error del servidor' }));
+        throw new Error(err.detail || `HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      hideTyping();
+      addMsg('assistant', data.response);
+
+      history.push({ role: 'user', content: text });
+      history.push({ role: 'assistant', content: data.response });
+
+      // Keep history bounded to last 20 messages
+      if (history.length > 20) history = history.slice(-20);
+
+    } catch (err) {
+      hideTyping();
+      addMsg('assistant', `⚠️ **Error:** ${err.message}. Verifica que el servidor esté corriendo con tu GITHUB_TOKEN configurado.`);
+    } finally {
+      isLoading = false;
+      sendBtn.disabled = false;
+      inputEl.focus();
+    }
+  }
+</script>
+</body>
+</html>
+</file>
+
+</files>
